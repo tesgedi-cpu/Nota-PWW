@@ -31,6 +31,9 @@ jobs:
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platform-tools" "build-tools;35.0.0" "platforms;android-35"
+          # Bubblewrap mencari sdkmanager di folder "tools" (tata letak lama)
+          [ -e "$ANDROID_HOME/tools" ] || ln -s "$ANDROID_HOME/cmdline-tools/latest" "$ANDROID_HOME/tools"
+          ls -la "$ANDROID_HOME" "$ANDROID_HOME/build-tools"
 
       - uses: actions/setup-node@v4
         with:
