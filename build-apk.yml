@@ -1,0 +1,122 @@
+name: Build APK
+
+# Jalankan manual: tab Actions -> "Build APK" -> Run workflow.
+# APK ini hanya "cangkang" yang membuka situs Anda (TWA), jadi TIDAK perlu dibuat ulang
+# setiap kali index.html berubah. Buat ulang hanya jika nama, ikon, atau alamat situs berubah.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SITE_HOST: tesgedi-cpu.github.io
+  SITE_PATH: /Nota-PWW/
+  PACKAGE_ID: com.putriwahyu.nota
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Bubblewrap
+        run: npm install -g @bubblewrap/cli
+
+      - name: Konfigurasi Bubblewrap
+        run: |
+          mkdir -p ~/.bubblewrap
+          cat > ~/.bubblewrap/config.json <<EOF
+          {"jdkPath": "$JAVA_HOME", "androidSdkPath": "$ANDROID_HOME"}
+          EOF
+
+      - name: Siapkan twa-manifest.json
+        run: |
+          mkdir twa
+          cat > twa/twa-manifest.json <<EOF
+          {
+            "packageId": "$PACKAGE_ID",
+            "host": "$SITE_HOST",
+            "name": "Putri Wahyu Wedding - Nota Digital",
+            "launcherName": "Nota PWW",
+            "display": "standalone",
+            "orientation": "default",
+            "themeColor": "#2a2421",
+            "navigationColor": "#2a2421",
+            "backgroundColor": "#f8f5f2",
+            "enableNotifications": false,
+            "startUrl": "${SITE_PATH}index.html",
+            "iconUrl": "https://${SITE_HOST}${SITE_PATH}icon-512.png",
+            "maskableIconUrl": "https://${SITE_HOST}${SITE_PATH}icon-512.png",
+            "webManifestUrl": "https://${SITE_HOST}${SITE_PATH}manifest.json",
+            "fullScopeUrl": "https://${SITE_HOST}${SITE_PATH}",
+            "appVersion": "${{ github.run_number }}",
+            "appVersionCode": ${{ github.run_number }},
+            "appVersionName": "1.0.${{ github.run_number }}",
+            "fallbackType": "customtabs",
+            "signingKey": { "path": "./android.keystore", "alias": "nota" },
+            "splashScreenFadeOutDuration": 300,
+            "enableSiteSettingsShortcut": true,
+            "isChromeOSOnly": false,
+            "isMetaQuest": false,
+            "shortcuts": [],
+            "additionalTrustedOrigins": [],
+            "features": {},
+            "retainedBundles": [],
+            "generatorApp": "bubblewrap-cli"
+          }
+          EOF
+          cat twa/twa-manifest.json
+
+      - name: Siapkan kunci penandatangan
+        working-directory: twa
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS_SECRET: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          KS_PASS="${KS_PASS_SECRET:-notapww2026}"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android.keystore
+            echo "Memakai kunci dari secret."
+          else
+            keytool -genkeypair -v -keystore android.keystore -alias nota \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KS_PASS" \
+              -dname "CN=Putri Wahyu Wedding, O=PWW, C=ID"
+            echo "::warning::Kunci baru dibuat tiap build. APK versi berikutnya tidak bisa menimpa yang lama (harus hapus dulu). Simpan kunci tetap lewat secret ANDROID_KEYSTORE_BASE64."
+          fi
+          echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+
+      - name: Bangun APK
+        working-directory: twa
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ env.KS_PASS }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ env.KS_PASS }}
+        run: |
+          bubblewrap update --skipVersionUpgrade --manifest=./twa-manifest.json
+          bubblewrap build --skipPwaValidation --manifest=./twa-manifest.json
+          ls -la
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nota-pww-apk
+          path: twa/app-release-signed.apk
+
+      - name: Terbitkan di Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "apk-v${{ github.run_number }}" twa/app-release-signed.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Nota PWW APK v${{ github.run_number }}" \
+            --notes "APK Nota PWW. Unduh file app-release-signed.apk lalu pasang di HP atau tablet."
