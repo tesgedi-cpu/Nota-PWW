@@ -24,7 +24,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - name: Siapkan Android SDK (bawaan mesin GitHub)
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          sudo chown -R "$USER":"$USER" "$ANDROID_HOME"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platform-tools" "build-tools;35.0.0" "platforms;android-35"
 
       - uses: actions/setup-node@v4
         with:
